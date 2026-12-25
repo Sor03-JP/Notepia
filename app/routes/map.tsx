@@ -142,10 +142,12 @@ export const action: ActionFunction = async ({ request }) => {
   const createdById = userId;
   const color = formData.get("color") as string;
   const url = new URL(request.url);
-  let groupId: string | undefined = url.searchParams.get("group") ?? undefined;
+  // Older clients submitted the literal "null" for personal memos.
+  const group = url.searchParams.get("group");
+  const groupId = group && group !== "null" ? group : undefined;
   if (groupId) {
-    const isInGroup = await checkIsInGroup(userId, groupId);
-    if (!isInGroup || await getUserRole(groupId, userId) === "VIEWER") {
+    const role = await getUserRole(groupId, userId);
+    if (!role || role === "VIEWER") {
       throw new Response("Forbidden", { status: 403 });
     }
   }
@@ -617,7 +619,7 @@ export default function MapPage() {
     formData.append("color", memoData.color);
     fetcher.submit(formData, {
       method: "post",
-      action: `/map?group=${groupId}`,
+      action: groupId ? `/map?group=${encodeURIComponent(groupId)}` : "/map",
       preventScrollReset: true,
     });
     if (tempMarkerRef.current) {
