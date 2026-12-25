@@ -2,8 +2,8 @@ import type {
   ActionFunctionArgs,
   LoaderFunctionArgs,
   MetaFunction,
-} from "@remix-run/node";
-import { json, redirect } from "@remix-run/node";
+} from "@remix-run/cloudflare";
+import { json, redirect } from "@remix-run/cloudflare";
 import {
   Form,
   Link,
@@ -56,7 +56,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     body: tokenForm,
     method: "POST",
   });
-  const outcome = await result.json();
+  const outcome = await result.json() as { success?: boolean };
   if (!outcome.success) {
     return json(
       {

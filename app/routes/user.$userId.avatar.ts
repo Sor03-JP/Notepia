@@ -1,29 +1,12 @@
-import { LoaderFunction } from "@remix-run/node";
-import { getFile } from "~/utils/minio.server";
-import sharp from "sharp";
+import type { LoaderFunction } from "@remix-run/cloudflare";
+import { env } from "cloudflare:workers";
 
-export const loader: LoaderFunction = async ({ params, request }) => {
-  const { userId } = params;
-  const url = new URL(request.url);
-  const height = url.searchParams.get("h");
-  try {
-    const fileBuffer = await getFile(`${userId}.webp`);
-    let image = sharp(fileBuffer);
-
-    if (height) {
-      image = image.resize({
-        height: height ? parseInt(height, 10) : undefined,
-        fit: "inside",
-      });
-    }
-
-    const resizedBuffer = await image.toBuffer();
-    return new Response(resizedBuffer, {
-      headers: {
-        "Content-Type": "image/webp",
-      },
-    });
-  } catch (error) {
-    return new Response("404 Not Found", { status: 404 });
-  }
+export const loader: LoaderFunction = async ({ params }) => {
+  const image = await env.AVATARS.get(`${params.userId}.webp`);
+  if (!image) return new Response("404 Not Found", { status: 404 });
+  return new Response(image.body, { headers: {
+    "Content-Type": "image/webp",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-cache",
+  } });
 };

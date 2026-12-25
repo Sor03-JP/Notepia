@@ -313,8 +313,21 @@ export default function ActionBar({
         return;
       }
 
-      formData.append("file", selectedFile);
-      formData.append("uuid", uuid);
+      try {
+        const bitmap = await createImageBitmap(selectedFile);
+        const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.85));
+        if (!image || image.type !== "image/webp") throw new Error("画像を変換できませんでした。");
+        formData.append("file", image, "avatar.webp");
+      } catch (error) {
+        alert("画像の読み込みに失敗しました。");
+        return;
+      }
     }
     formData.append("username", uname);
 

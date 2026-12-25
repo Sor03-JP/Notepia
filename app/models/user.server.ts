@@ -1,179 +1,50 @@
 import type { Password, User } from "@prisma/client";
 import bcrypt from "bcryptjs";
-
-import { prisma } from "~/db.server";
-
+import { batch, many, one, required, statement } from "~/db.server";
+import { hashPassword, verifyPassword } from "~/utils/password.server";
 export type { User } from "@prisma/client";
 
-export async function getUserById(id: User["id"]) {
-  return prisma.user.findUnique({ where: { id } });
+export const getUserById = (id: string) => one<User>('SELECT * FROM "User" WHERE id = ?', id);
+export const getUserByEmail = (email: string) => one<User>('SELECT * FROM "User" WHERE email = ?', email);
+export const getUserByUuid = (uuid: string) => one<User>('SELECT * FROM "User" WHERE uuid = ?', uuid);
+
+export async function createUser(email: string, password: string, uuid: string) {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const hash = await hashPassword(password);
+  await batch([
+    statement('INSERT INTO "User" (id, email, uuid, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)', id, email, uuid, now, now),
+    statement('INSERT INTO "Password" (userId, hash) VALUES (?, ?)', id, hash),
+  ]);
+  return required<User>('SELECT * FROM "User" WHERE id = ?', id);
 }
 
-export async function getUserByEmail(email: User["email"]) {
-  return prisma.user.findUnique({ where: { email } });
+function updateUser(id: string, field: "avatar" | "name" | "theme" | "bar" | "tutorial" | "map", value: string) {
+  return required<User>(`UPDATE "User" SET "${field}" = ?, updatedAt = ? WHERE id = ? RETURNING *`, value, new Date().toISOString(), id);
+}
+export const updateUserAvatar = (id: string, avatar: string) => updateUser(id, "avatar", avatar);
+export const updateUserName = (id: string, username: string) => updateUser(id, "name", username);
+export const updateUserTheme = (id: string, theme: string) => updateUser(id, "theme", theme);
+export const updateUserBar = (id: string, bar: string) => updateUser(id, "bar", bar);
+export const updateUserTutorial = (id: string, tutorial: string) => updateUser(id, "tutorial", tutorial);
+export const updateUserMap = (id: string, map: string) => updateUser(id, "map", map);
+export const getUserTheme = async (id: string) => (await getUserById(id))?.theme ?? null;
+export const getUserBar = async (id: string) => (await getUserById(id))?.bar ?? null;
+export const getUserTutorial = async (id: string) => (await getUserById(id))?.tutorial ?? null;
+export const getUserMap = async (id: string) => (await getUserById(id))?.map ?? null;
+export const deleteUserByEmail = (email: string) => required<User>('DELETE FROM "User" WHERE email = ? RETURNING *', email);
+
+export async function verifyLogin(email: string, password: Password["hash"]) {
+  const row = await one<User & { hash: string }>('SELECT u.*, p.hash FROM "User" u JOIN "Password" p ON p.userId = u.id WHERE u.email = ?', email);
+  if (!row) return null;
+  const { hash, ...user } = row;
+  if (hash.startsWith("$2")) {
+    if (!await bcrypt.compare(password, hash)) return null;
+    await statement('UPDATE "Password" SET hash = ? WHERE userId = ?', await hashPassword(password), user.id).run();
+  } else if (!await verifyPassword(password, hash)) return null;
+  return user;
 }
 
-export async function getUserByUuid(uuid: User["uuid"]) {
-  return prisma.user.findUnique({ where: { uuid } });
-}
-
-export async function createUser(
-  email: User["email"],
-  password: string,
-  uuid: string
-) {
-  const hashedPassword = await bcrypt.hash(password, 10);
-
-  return prisma.user.create({
-    data: {
-      email,
-      uuid,
-      password: {
-        create: {
-          hash: hashedPassword,
-        },
-      },
-    },
-  });
-}
-
-export async function updateUserAvatar(id: string, avatar: string) {
-  return prisma.user.update({
-    where: {
-      id,
-    },
-    data: {
-      avatar: avatar,
-    },
-  });
-}
-
-export async function updateUserName(id: string, username: string) {
-  return prisma.user.update({
-    where: {
-      id,
-    },
-    data: {
-      name: username,
-    },
-  });
-}
-
-export async function getUserTheme(id: User["id"]): Promise<User["theme"] | null> {
-  const record = await prisma.user.findUnique({
-    where: { id },
-    select: { theme: true },
-  });
-  return record?.theme ?? null;
-}
-
-export async function updateUserTheme(
-  id: User["id"],
-  theme: User["theme"]
-): Promise<User> {
-  return prisma.user.update({
-    where: { id },
-    data: { theme },
-  });
-}
-
-export async function getUserBar(id: User["id"]): Promise<User["bar"] | null> {
-  const record = await prisma.user.findUnique({
-    where: { id },
-    select: { bar: true },
-  });
-  return record?.bar ?? null;
-}
-
-
-export async function updateUserBar(
-  id: User["id"],
-  bar: User["bar"]
-): Promise<User> {
-  return prisma.user.update({
-    where: { id },
-    data: { bar },
-  });
-}
-
-export async function getUserTutorial(id: User["id"]): Promise<User["tutorial"] | null> {
-  const record = await prisma.user.findUnique({
-    where: { id },
-    select: { tutorial: true },
-  });
-  return record?.tutorial ?? null;
-}
-
-export async function updateUserTutorial(
-  id: User["id"],
-  tutorial: User["tutorial"]
-): Promise<User> {
-  return prisma.user.update({
-    where: { id },
-    data: { tutorial },
-  });
-}
-
-export async function getUserMap(id: User["id"]): Promise<User["map"] | null> {
-  const record = await prisma.user.findUnique({
-    where: { id },
-    select: { map: true },
-  });
-  return record?.map ?? null;
-}
-
-export async function updateUserMap(
-  id: User["id"],
-  map: User["map"]
-): Promise<User> {
-  return prisma.user.update({
-    where: { id },
-    data: { map },
-  });
-}
-
-export async function deleteUserByEmail(email: User["email"]) {
-  return prisma.user.delete({ where: { email } });
-}
-
-export async function verifyLogin(
-  email: User["email"],
-  password: Password["hash"]
-) {
-  const userWithPassword = await prisma.user.findUnique({
-    where: { email },
-    include: {
-      password: true,
-    },
-  });
-
-  if (!userWithPassword || !userWithPassword.password) {
-    return null;
-  }
-
-  const isValid = await bcrypt.compare(
-    password,
-    userWithPassword.password.hash
-  );
-
-  if (!isValid) {
-    return null;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { password: _password, ...userWithoutPassword } = userWithPassword;
-
-  return userWithoutPassword;
-}
-
-export async function searchUsersByUuid(query: string): Promise<User[]> {
-  return prisma.user.findMany({
-    where: {
-      uuid: {
-        contains: query,
-        mode: "insensitive",
-      },
-    },
-    take: 5,
-  });
+export function searchUsersByUuid(query: string) {
+  return many<User>('SELECT * FROM "User" WHERE instr(lower(uuid), lower(?)) > 0 LIMIT 5', query);
 }

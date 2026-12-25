@@ -1,8 +1,8 @@
-import { ActionFunctionArgs, json, LoaderFunctionArgs } from "@remix-run/node";
+import { ActionFunctionArgs, json, LoaderFunctionArgs } from "@remix-run/cloudflare";
 import { getSubscriptionByUserId } from "~/models/subscription.server";
 import { getUserById, getUserByUuid } from "~/models/user.server";
-import { getUserId } from "~/session.server";
-import webPush from "web-push";
+import { getUserId, requireUserId } from "~/session.server";
+import { sendNotification } from "~/utils/web-push.server";
 import {
   acceptFriendRequestById,
   getAllFriendRequests,
@@ -15,13 +15,18 @@ import {
 export async function action({ request }: ActionFunctionArgs) {
   const formData = await request.formData();
   const toUUID = formData.get("toUUID") as string;
+  const userId = await requireUserId(request);
   const fromId = formData.get("fromId") as string;
   const toUser = await getUserByUuid(toUUID);
   const fromUser = await getUserById(fromId);
 
   const actionType = formData.get("_action");
 
-  if (!toUser || toUser!.id === fromId) {
+  const isResponse = actionType === "acceptFriend" || actionType === "rejectFriend";
+  if (isResponse ? toUser?.id !== userId : fromId !== userId) {
+    return json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!toUser || !fromUser || toUser.id === fromId) {
     return new Response(JSON.stringify({ status: "notfound" }));
   }
 
@@ -44,7 +49,7 @@ export async function action({ request }: ActionFunctionArgs) {
         if (subscriptions) {
           const notifications = subscriptions.map(async (sub) => {
             try {
-              await webPush.sendNotification(
+              await sendNotification(
                 {
                   endpoint: sub.endpoint,
                   keys: {

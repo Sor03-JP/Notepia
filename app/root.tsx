@@ -5,7 +5,7 @@ import {
   Scripts,
   ScrollRestoration,
 } from "@remix-run/react";
-import type { LinksFunction, MetaFunction } from "@remix-run/node";
+import type { LinksFunction, MetaFunction } from "@remix-run/cloudflare";
 
 import "./tailwind.css";
 import "~/popup.css"
@@ -30,8 +30,8 @@ export const meta: MetaFunction = () => {
   return [
     { property: "og:title", content: "Notepia" },
     { property: "og:description", content: "A memo app that lets you pin notes to locations on a map." },
-    { property: "og:image", content: "https://notepia.fly.dev/Notepia_url.jpg" },
-    { property: "og:url", content: "https://notepia.fly.dev" },
+    { property: "og:image", content: "https://notepia.sora-bebe.com/Notepia_url.jpg" },
+    { property: "og:url", content: "https://notepia.sora-bebe.com" },
     { property: "og:type", content: "website" },
   ];
 };

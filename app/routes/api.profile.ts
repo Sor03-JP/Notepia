@@ -1,60 +1,34 @@
-import { ActionFunction, json } from "@remix-run/node";
-import sharp from "sharp";
-import { updateUserAvatar, updateUserName } from "~/models/user.server";
-import { getUserId } from "~/session.server";
-import { uploadFile } from "~/utils/minio.server";
+import { ActionFunction, json } from "@remix-run/cloudflare";
+import { env } from "cloudflare:workers";
+import { getUserById, updateUserAvatar, updateUserName } from "~/models/user.server";
+import { requireUserId } from "~/session.server";
 
 export const action: ActionFunction = async ({ request }) => {
-  const userId = await getUserId(request);
+  const userId = await requireUserId(request);
+  const user = await getUserById(userId);
+  if (!user) return json({ error: "ユーザーが見つかりません。" }, { status: 404 });
   const formData = await request.formData();
-  const file = formData.get("file") as File;
-  const uuid = formData.get("uuid") as string;
-  const username = formData.get("username") as string;
-  if (username && file) {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    try {
-      updateUserName(userId!, username);
-      const pngBuffer = await sharp(buffer).webp().toBuffer();
-      const metadata = { "Content-Type": "image/webp" };
-      await uploadFile(pngBuffer, `${uuid}.webp`, metadata);
-      await updateUserAvatar(userId!, `/user/${uuid}/avatar`);
-      return json(
-        { message: "更新しました。", updatedAvatar: true },
-        { status: 200 }
-      );
-    } catch (error) {
-      return json({ error: "エラーが発生しました。" }, { status: 500 });
+  const file = formData.get("file");
+  const username = formData.get("username");
+  try {
+    if (file instanceof File && file.size) {
+      if (file.type !== "image/webp" || file.size > 2 * 1024 * 1024) {
+        return json({ error: "画像形式またはサイズが無効です。" }, { status: 400 });
+      }
+      const bytes = await file.arrayBuffer();
+      const header = new TextDecoder().decode(bytes.slice(0, 12));
+      if (!header.startsWith("RIFF") || header.slice(8) !== "WEBP") {
+        return json({ error: "画像形式が無効です。" }, { status: 400 });
+      }
+      await env.AVATARS.put(`${user.uuid}.webp`, bytes, {
+        httpMetadata: { contentType: "image/webp" },
+      });
+      await updateUserAvatar(userId, `/user/${user.uuid}/avatar`);
     }
-  }
-  if (username) {
-    try {
-      updateUserName(userId!, username);
-      return json(
-        { message: "更新しました。", updatedAvatar: false },
-        { status: 200 }
-      );
-    } catch (error) {
-      return json({ error: "エラーが発生しました。" }, { status: 500 });
-    }
-  }
-
-  if (file) {
-    if (!userId) {
-      return json({ error: "エラーが発生しました。" }, { status: 500 });
-    }
-    const buffer = Buffer.from(await file.arrayBuffer());
-    try {
-      const pngBuffer = await sharp(buffer).webp().toBuffer();
-      const metadata = { "Content-Type": "image/webp" };
-      await uploadFile(pngBuffer, `${uuid}.webp`, metadata);
-      await updateUserAvatar(userId, `/user/${uuid}/avatar`);
-
-      return json(
-        { message: "アイコンをアップロードしました。", updatedAvatar: true },
-        { status: 200 }
-      );
-    } catch (error) {
-      return json({ error: "エラーが発生しました。" }, { status: 500 });
-    }
+    if (typeof username === "string" && username) await updateUserName(userId, username);
+    return json({ message: "更新しました。", updatedAvatar: file instanceof File && file.size > 0 });
+  } catch (error) {
+    console.error(error);
+    return json({ error: "エラーが発生しました。" }, { status: 500 });
   }
 };

@@ -1,140 +1,29 @@
-import { prisma } from "~/db.server";
 import type { Friend } from "@prisma/client";
+import { batch, many, one, required, statement } from "~/db.server";
 
-// フォローリクエスト送信関数
-// フォロワー (followerId) が、フォロー対象 (followingId) に対してフォローリクエストを送信
-export async function sendFriendRequest(
-  fromId: string,
-  toId: string
-): Promise<Friend> {
-  const request = await prisma.friend.findUnique({
-    where: {
-      fromId_toId: {
-        fromId: toId,
-        toId: fromId,
-      },
-    },
-  });
-  if (request) {
-    return await acceptFriendRequestById(fromId, toId);
-  } else {
-    return await prisma.friend.create({
-      data: {
-        fromId,
-        toId,
-        status: "PENDING",
-      },
-    });
-  }
+export async function sendFriendRequest(fromId: string, toId: string): Promise<Friend> {
+  const reverse = await one<Friend>('SELECT * FROM "Friend" WHERE fromId = ? AND toId = ?', toId, fromId);
+  if (reverse) return acceptFriendRequestById(toId, fromId);
+  return required<Friend>('INSERT INTO "Friend" (id, fromId, toId, status, createdAt) VALUES (?, ?, ?, ?, ?) RETURNING *',
+    crypto.randomUUID(), fromId, toId, "PENDING", new Date().toISOString());
 }
 
-// フォローリクエスト承認関数
-// 指定したフォローリクエストのIDを受け取り、そのステータスを ACCEPTED に更新
-export async function acceptFriendRequestById(
-  fromId: string,
-  toId: string
-): Promise<Friend> {
-  const updatedFriend = await prisma.friend.update({
-    where: {
-      fromId_toId: {
-        fromId,
-        toId,
-      },
-    },
-    data: { status: "ACCEPTED" },
-  });
-
-  await prisma.friend.create({
-    data: {
-      fromId:toId,
-      toId:fromId,
-      status: "ACCEPTED",
-    },
-  });
-
-  return updatedFriend;
+export async function acceptFriendRequestById(fromId: string, toId: string): Promise<Friend> {
+  // Batch keeps the two reciprocal records consistent if either statement fails.
+  await batch([
+    statement('UPDATE "Friend" SET status = ? WHERE fromId = ? AND toId = ?', "ACCEPTED", fromId, toId),
+    statement(`INSERT INTO "Friend" (id, fromId, toId, status, createdAt)
+      SELECT ?, ?, ?, 'ACCEPTED', ? WHERE EXISTS (SELECT 1 FROM "Friend" WHERE fromId = ? AND toId = ? AND status = 'ACCEPTED')
+      ON CONFLICT(fromId, toId) DO UPDATE SET status = 'ACCEPTED'`, crypto.randomUUID(), toId, fromId, new Date().toISOString(), fromId, toId),
+  ]);
+  return required<Friend>('SELECT * FROM "Friend" WHERE fromId = ? AND toId = ?', fromId, toId);
 }
-
-// フォローリクエスト拒否関数
-// 指定したフォローリクエストのIDを受け取り、そのステータスを REJECTED に更新
-export async function rejectFriendRequestById(
-  fromId: string,
-  toId: string
-): Promise<Friend> {
-  return await prisma.friend.delete({
-    where: {
-      fromId_toId: {
-        fromId: fromId,
-        toId: toId,
-      },
-    },
-  });
+export const rejectFriendRequestById = (fromId: string, toId: string) => required<Friend>('DELETE FROM "Friend" WHERE fromId = ? AND toId = ? RETURNING *', fromId, toId);
+export async function removeFriend(fromId: string, toId: string) {
+  const result = await statement('DELETE FROM "Friend" WHERE (fromId = ? AND toId = ?) OR (fromId = ? AND toId = ?)', fromId, toId, toId, fromId).run();
+  if (!result.meta.changes) throw new Error("フレンドが存在しません");
 }
-
-// フォロー解除関数
-export async function removeFriend(
-  fromId: string,
-  toId: string
-): Promise<void> {
-  const friendRecords = await prisma.friend.findMany({
-    where: {
-      OR: [
-        { fromId, toId },
-        { fromId: toId, toId: fromId },
-      ],
-    },
-  });
-
-  if (friendRecords.length === 0) {
-    throw new Error("フレンドが存在しません");
-  }
-
-  // まとめて削除
-  await Promise.all(
-    friendRecords.map((friend) =>
-      prisma.friend.delete({ where: { id: friend.id } })
-    )
-  );
-}
-
-// フレンド一覧取得関数
-export async function getAllFriend(userId: string): Promise<Friend[]> {
-  return await prisma.friend.findMany({
-    where: {
-      fromId: userId,
-      status: "ACCEPTED",
-    },
-  });
-}
-
-// フレンド一覧取得関数
-export async function getAllFriendWithPend(userId: string): Promise<Friend[]> {
-  return await prisma.friend.findMany({
-    where: {
-      fromId: userId,
-    },
-  });
-}
-
-// 保留中のフォローリクエスト取得関数
-export async function getAllFriendRequests(userId: string): Promise<Friend[]> {
-  return await prisma.friend.findMany({
-    where: {
-      toId: userId,
-      status: "PENDING",
-    },
-  });
-}
-
-// すでにフレンドかどうかを確認する関数
-export async function isFriend(userId: string, otherId: string): Promise<boolean> {
-  const record = await prisma.friend.findFirst({
-    where: {
-      OR: [
-        { fromId: userId, toId: otherId, status: "ACCEPTED" },
-        { fromId: otherId, toId: userId, status: "ACCEPTED" },
-      ],
-    },
-  });
-  return record !== null;
-}
+export const getAllFriend = (id: string) => many<Friend>('SELECT * FROM "Friend" WHERE fromId = ? AND status = ?', id, "ACCEPTED");
+export const getAllFriendWithPend = (id: string) => many<Friend>('SELECT * FROM "Friend" WHERE fromId = ?', id);
+export const getAllFriendRequests = (id: string) => many<Friend>('SELECT * FROM "Friend" WHERE toId = ? AND status = ?', id, "PENDING");
+export const isFriend = async (userId: string, otherId: string) => Boolean(await one('SELECT id FROM "Friend" WHERE status = ? AND ((fromId = ? AND toId = ?) OR (fromId = ? AND toId = ?))', "ACCEPTED", userId, otherId, otherId, userId));

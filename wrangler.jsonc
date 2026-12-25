@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "notepia",
+  "main": "workers/entry.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [{ "pattern": "notepia.sora-bebe.com", "custom_domain": true }],
+  "assets": { "directory": "./build/client" },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "notepia",
+    "database_id": "1583939f-aaad-451e-8df9-92644531ded5",
+    "migrations_dir": "prisma/d1-migrations"
+  }],
+  "r2_buckets": [{ "binding": "AVATARS", "bucket_name": "notepia-avatars" }]
+}

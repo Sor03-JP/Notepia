@@ -9,3 +9,7 @@ Icon?
 !Icon[0-9a-zA-Z._-]
 
 .vscode/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/

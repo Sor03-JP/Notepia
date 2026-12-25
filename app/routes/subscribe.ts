@@ -1,5 +1,5 @@
-import { ActionFunctionArgs, json } from "@remix-run/node";
-import { getUserId } from "~/session.server";
+import { ActionFunctionArgs, json } from "@remix-run/cloudflare";
+import { requireUserId } from "~/session.server";
 import {
   addSubscription,
   isDeviceSubscribed,
@@ -7,11 +7,14 @@ import {
 } from "~/models/subscription.server";
 
 export async function action({ request }: ActionFunctionArgs) {
-  const userId = (await getUserId(request)) as string;
-  const subscriptionData = await request.json();
+  const userId = await requireUserId(request);
+  const subscriptionData = await request.json() as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
   const endpoint = subscriptionData.endpoint;
-  const p256dh = subscriptionData.keys.p256dh;
-  const auth = subscriptionData.keys.auth;
+  const p256dh = subscriptionData.keys?.p256dh;
+  const auth = subscriptionData.keys?.auth;
+  if (typeof endpoint !== "string" || !endpoint.startsWith("https://") || typeof p256dh !== "string" || typeof auth !== "string") {
+    return json({ success: false, error: "Invalid subscription" }, { status: 400 });
+  }
 
   const isSubscribed = await isDeviceSubscribed(endpoint);
 

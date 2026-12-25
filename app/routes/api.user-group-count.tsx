@@ -1,5 +1,5 @@
-import type { LoaderFunction } from "@remix-run/node";
-import { json } from "@remix-run/node";
+import type { LoaderFunction } from "@remix-run/cloudflare";
+import { json } from "@remix-run/cloudflare";
 import { getUserGroupCount } from "~/models/group.server";
 
 export const loader: LoaderFunction = async ({ request }) => {

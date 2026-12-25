@@ -1,117 +1,47 @@
-import { prisma } from "~/db.server";
-import { Role, type Group, type User, type GroupMember, Prisma } from "@prisma/client";
+import type { Role, Group, User, GroupMember } from "@prisma/client";
+import { batch, many, one, required, statement } from "~/db.server";
 
-// ユーザーが所属しているグループ一覧を取得する関数
-export async function getUserGroups(
-  userId: string
-): Promise<(Group & { role: Role })[]> {
-  const memberships = await prisma.groupMember.findMany({
-    where: { userId },
-    include: { group: true },
-  });
-  return memberships.map((m) => ({ ...m.group, role: m.role }));
+const roles = { OWNER: "OWNER", ADMIN: "ADMIN", EDITOR: "EDITOR", VIEWER: "VIEWER" } as const;
+
+export function getUserGroups(userId: string) {
+  return many<Group & { role: Role }>('SELECT g.*, m.role FROM "Group" g JOIN "GroupMember" m ON m.groupId = g.id WHERE m.userId = ?', userId);
 }
 
-// グループに所属しているユーザー一覧を表示する関数
-export async function getUsersByGroup(
-  groupId: string
-): Promise<(User & { role: Role })[]> {
-  const memberships = await prisma.groupMember.findMany({
-    where: { groupId },
-    include: { user: true },
-  });
-  return memberships.map((m) => ({ ...m.user, role: m.role }));
+export function getUsersByGroup(groupId: string) {
+  return many<User & { role: Role }>('SELECT u.*, m.role FROM "User" u JOIN "GroupMember" m ON m.userId = u.id WHERE m.groupId = ?', groupId);
 }
 
-// グループを作成する関数
-export async function createGroup(
-  name: string,
-  creatorId: string,
-  userIds?: string[]
-): Promise<Group> {
-  const participantIds = Array.from(
-    new Set([creatorId, ...(userIds ?? []).filter((id) => id !== creatorId)])
-  );
-  return prisma.group.create({
-    data: {
-      name,
-      ownerId: creatorId,
-      memberships: {
-        create: participantIds.map((id) => ({
-          userId: id,
-          role: id === creatorId ? Role.OWNER : Role.VIEWER,
-        })),
-      },
-    },
-  });
+export async function createGroup(name: string, creatorId: string, userIds?: string[]): Promise<Group> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const participants = [...new Set([creatorId, ...(userIds ?? [])])];
+  await batch([
+    statement('INSERT INTO "Group" (id, name, ownerId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)', id, name, creatorId, now, now),
+    ...participants.map(userId => statement('INSERT INTO "GroupMember" (id, groupId, userId, role, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)',
+      crypto.randomUUID(), id, userId, userId === creatorId ? roles.OWNER : roles.VIEWER, now, now)),
+  ]);
+  return required<Group>('SELECT * FROM "Group" WHERE id = ?', id);
 }
 
-// グループにユーザーを追加する関数
-export async function addUserToGroup(
-  groupId: string,
-  userId: string
-): Promise<GroupMember> {
-  // Enforce maximum of 5 groups per user
-  const count = await prisma.groupMember.count({ where: { userId } });
-  if (count >= 5) {
-    throw new Error("最大グループ参加可能数を超えています");
-  }
-  return prisma.groupMember.create({
-    data: { groupId, userId, role: Role.VIEWER },
-  });
+export async function addUserToGroup(groupId: string, userId: string): Promise<GroupMember> {
+  const now = new Date().toISOString();
+  const member = await one<GroupMember>(`INSERT INTO "GroupMember" (id, groupId, userId, role, createdAt, updatedAt)
+    SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM "GroupMember" WHERE userId = ?) < 5 RETURNING *`,
+    crypto.randomUUID(), groupId, userId, roles.VIEWER, now, now, userId);
+  if (!member) throw new Error("最大グループ参加可能数を超えています");
+  return member;
 }
 
-// グループからユーザー削除する関数
-export async function removeUserFromGroup(
-  groupId: string,
-  userId: string
-): Promise<void> {
-  const group = await prisma.group.findUnique({ where: { id: groupId } });
-  if (!group) return;
-  if (group.ownerId === userId) {
-    // If owner leaves, delete the whole group
-    await prisma.group.delete({ where: { id: groupId } });
-  } else {
-    // Else just remove membership
-    await prisma.groupMember.deleteMany({
-      where: { groupId, userId },
-    });
-  }
+export async function removeUserFromGroup(groupId: string, userId: string) {
+  await batch([
+    statement('DELETE FROM "Group" WHERE id = ? AND ownerId = ?', groupId, userId),
+    statement('DELETE FROM "GroupMember" WHERE groupId = ? AND userId = ?', groupId, userId),
+  ]);
 }
-
-// グループを削除する関数
-export async function deleteGroup(groupId: string): Promise<Group> {
-  return await prisma.group.delete({
-    where: { id: groupId },
-  });
-}
-
-// グループ名を変更する関数
-export async function updateGroupName(
-  groupId: string,
-  newName: string
-): Promise<Group> {
-  return await prisma.group.update({
-    where: { id: groupId },
-    data: { name: newName },
-  });
-}
-
-// 指定したユーザーのそのグループでの権限を取得する関数
-export async function getUserRole(
-  groupId: string,
-  userId: string
-): Promise<Role | null> {
-  const membership = await prisma.groupMember.findUnique({
-    where: {
-      userId_groupId: {
-        userId,
-        groupId,
-      },
-    },
-  });
-  return membership?.role ?? null;
-}
+export const deleteGroup = (id: string) => required<Group>('DELETE FROM "Group" WHERE id = ? RETURNING *', id);
+export const updateGroupName = (id: string, name: string) => required<Group>('UPDATE "Group" SET name = ?, updatedAt = ? WHERE id = ? RETURNING *', name, new Date().toISOString(), id);
+const getMembership = (groupId: string, userId: string) => one<GroupMember>('SELECT * FROM "GroupMember" WHERE groupId = ? AND userId = ?', groupId, userId);
+export const getUserRole = async (groupId: string, userId: string) => (await getMembership(groupId, userId))?.role ?? null;
 
 // グループ内のユーザー権限を変更する関数
 // 呼び出し元ユーザー（actorId）が OWNER または ADMIN でない場合はエラー
@@ -121,133 +51,54 @@ export async function updateUserRoleInGroup(
   targetUserId: string,
   newRole: Role
 ): Promise<GroupMember> {
-  const actorMembership = await prisma.groupMember.findUnique({
-    where: {
-      userId_groupId: {
-        userId: actorId,
-        groupId,
-      },
-    },
-  });
+  const actorMembership = await getMembership(groupId, actorId);
   if (!actorMembership) {
     throw new Error("許可がありません: グループに参加していません");
   }
   if (
-    actorMembership.role !== Role.OWNER &&
-    actorMembership.role !== Role.ADMIN
+    actorMembership.role !== roles.OWNER &&
+    actorMembership.role !== roles.ADMIN
   ) {
     throw new Error(
       "許可がありません: 権限変更は Owner または Admin のみ可能です"
     );
   }
 
-  const targetMembership = await prisma.groupMember.findUnique({
-    where: {
-      userId_groupId: {
-        userId: targetUserId,
-        groupId,
-      },
-    },
-  });
+  const targetMembership = await getMembership(groupId, targetUserId);
   if (!targetMembership) {
     throw new Error("指定したユーザーはこのグループに参加していません");
   }
 
-  if (actorMembership.role === Role.ADMIN) {
+  if (actorMembership.role === roles.ADMIN) {
     if (
-      targetMembership.role === Role.OWNER ||
-      targetMembership.role === Role.ADMIN
+      targetMembership.role === roles.OWNER ||
+      targetMembership.role === roles.ADMIN
     ) {
       throw new Error(
         "許可がありません: Adminは他のAdminまたはOwnerの権限を変更できません"
       );
     }
-    if (newRole !== Role.EDITOR && newRole !== Role.VIEWER) {
+    if (newRole !== roles.EDITOR && newRole !== roles.VIEWER) {
       throw new Error(
         "許可がありません: AdminはEditorまたはViewerへの変更のみ可能です"
       );
     }
   }
 
-  return await prisma.groupMember.update({
-    where: {
-      userId_groupId: {
-        userId: targetUserId,
-        groupId,
-      },
-    },
-    data: {
-      role: newRole,
-    },
-  });
+  return required<GroupMember>('UPDATE "GroupMember" SET role = ?, updatedAt = ? WHERE groupId = ? AND userId = ? RETURNING *', newRole, new Date().toISOString(), groupId, targetUserId);
 }
 
-// グループ名取得関数
-export async function getGroupName(groupId: string) {
-  const group = await prisma.group.findFirst({
-    where: {
-      id: groupId,
-    },
-  });
-  if (group) {
-    return group.name;
-  } else {
-    return null;
-  }
+export const getGroupName = async (groupId: string) => (await one<Group>('SELECT * FROM "Group" WHERE id = ?', groupId))?.name ?? null;
+export const checkIsInGroup = async (userId: string, groupId: string) => Boolean(await getMembership(groupId, userId));
+
+export type GroupWithMembershipsAndUsers = Group & { memberships: (GroupMember & { user: User })[] };
+
+export async function getGroupsAndMemberShips(userId: string): Promise<GroupWithMembershipsAndUsers[]> {
+  const groups = await many<Group>('SELECT g.* FROM "Group" g JOIN "GroupMember" m ON m.groupId = g.id WHERE m.userId = ?', userId);
+  const members = await many<GroupMember>('SELECT m.* FROM "GroupMember" m JOIN "GroupMember" own ON own.groupId = m.groupId WHERE own.userId = ?', userId);
+  const users = await many<User>('SELECT DISTINCT u.* FROM "User" u JOIN "GroupMember" m ON m.userId = u.id JOIN "GroupMember" own ON own.groupId = m.groupId WHERE own.userId = ?', userId);
+  const byId = new Map(users.map(user => [user.id, user]));
+  return groups.map(group => ({ ...group, memberships: members.filter(member => member.groupId === group.id).map(member => ({ ...member, user: byId.get(member.userId)! })) }));
 }
 
-// グループに含まれているか確認する関数
-export async function checkIsInGroup(
-  userId: string,
-  groupId: string
-): Promise<boolean> {
-  const group = await prisma.group.findFirst({
-    where: {
-      id: groupId,
-      memberships: {
-        some: {
-          userId: userId,
-        },
-      },
-    },
-  });
-  return group !== null;
-}
-
-export async function getGroupsAndMemberShips(userId: string) {
-  return await prisma.group.findMany({
-    where: {
-      memberships: {
-        some: {
-          userId: userId,
-        },
-      },
-    },
-    include: {
-      memberships: {
-        include: {
-          user: true,
-        },
-      },
-    },
-  });
-}
-
-const groupWithMembershipsAndUsers = Prisma.validator<Prisma.GroupDefaultArgs>()({
-  include: {
-    memberships: {
-      include: {
-        user: true,
-      },
-    },
-  },
-});
-
-export type GroupWithMembershipsAndUsers = Prisma.GroupGetPayload<typeof groupWithMembershipsAndUsers>;
-
-// ユーザーが参加しているグループの個数を返す関数
-export async function getUserGroupCount(userId: string): Promise<number> {
-  return prisma.groupMember.count({
-    where: { userId },
-  });
-}
+export const getUserGroupCount = async (userId: string) => (await required<{ count: number }>('SELECT count(*) AS count FROM "GroupMember" WHERE userId = ?', userId)).count;

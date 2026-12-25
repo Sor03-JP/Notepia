@@ -1,4 +1,4 @@
-import { ActionFunctionArgs } from "@remix-run/node";
+import { ActionFunctionArgs } from "@remix-run/cloudflare";
 import { isDeviceSubscribed } from "~/models/subscription.server";
 
 export async function action({ request }: ActionFunctionArgs) {

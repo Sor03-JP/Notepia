@@ -1,8 +1,11 @@
-import { json } from "@remix-run/node";
-import type { ActionFunction } from "@remix-run/node";
-import { addUserToGroup, updateGroupName } from "~/models/group.server";
+import { json } from "@remix-run/cloudflare";
+import type { ActionFunction } from "@remix-run/cloudflare";
+import { addUserToGroup, updateGroupName, getUserRole } from "~/models/group.server";
+
+import { requireUserId } from "~/session.server";
 
 export const action: ActionFunction = async ({ request }) => {
+  const userId = await requireUserId(request);
   const formData = await request.formData();
   const intent = formData.get("intent");
   const groupId = formData.get("groupId") as string;
@@ -10,6 +13,9 @@ export const action: ActionFunction = async ({ request }) => {
   if (!groupId) {
     return json({ error: "groupId is required" }, { status: 400 });
   }
+
+  const role = await getUserRole(groupId, userId);
+  if (role !== "OWNER" && role !== "ADMIN") return json({ error: "Forbidden" }, { status: 403 });
 
   if (intent === "rename") {
     const newName = formData.get("newName") as string;

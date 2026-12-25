@@ -1,11 +1,6 @@
-import webPush from "web-push";
+import { sendNotification } from "~/utils/web-push.server";
 import { getSubscriptions } from "~/models/subscription.server";
 
-webPush.setVapidDetails(
-  "mailto:contact@cyberhub.jp",
-  process.env.VAPID_PUBLIC_KEY!,
-  process.env.VAPID_PRIVATE_KEY!
-);
 
 export async function sendPushNotification() {
   const subscriptions = await getSubscriptions();
@@ -17,8 +12,7 @@ export async function sendPushNotification() {
   });
 
   const notifications = subscriptions.map((sub) =>
-    webPush
-      .sendNotification(
+    sendNotification(
         {
           endpoint: sub.endpoint,
           keys: {

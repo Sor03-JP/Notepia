@@ -1,151 +1,33 @@
-import { prisma } from "~/db.server";
 import type { Memo } from "@prisma/client";
+import { many, one, required } from "~/db.server";
 
-// 全てのメモを取得する関数
-export async function getAllMemos(): Promise<Memo[]> {
-  return await prisma.memo.findMany();
-}
+export const getAllMemos = () => many<Memo>('SELECT * FROM "Memo"');
+export const getMemosByUser = (id: string) => many<Memo>('SELECT * FROM "Memo" WHERE createdById = ?', id);
+export const getUsersMemo = (id: string) => many<Memo>('SELECT * FROM "Memo" WHERE createdById = ? AND groupId IS NULL', id);
+export const getNotCompletedUsersMemo = (id: string) => many<Memo>('SELECT * FROM "Memo" WHERE createdById = ? AND groupId IS NULL AND completed = 0', id);
+export const getMemosByGroup = (id: string) => many<Memo>('SELECT * FROM "Memo" WHERE groupId = ?', id);
+export const getNotCompletedMemosByGroup = (id: string) => many<Memo>('SELECT * FROM "Memo" WHERE groupId = ? AND completed = 0', id);
+export const getMemoById = (id: string) => one<Memo>('SELECT * FROM "Memo" WHERE id = ?', id);
 
-// ユーザーが作成したメモを全て取得する関数
-export async function getMemosByUser(userId: string): Promise<Memo[]> {
-  return await prisma.memo.findMany({
-    where: { createdById: userId },
-  });
-}
-
-// ユーザー個人メモを全て取得する関数
-export async function getUsersMemo(userId: string): Promise<Memo[]> {
-  return await prisma.memo.findMany({
-    where: {
-      createdById: userId,
-      groupId: null,
-    },
-  });
-}
-
-// ユーザーの完了していない個人メモを全て取得する関数
-export async function getNotCompletedUsersMemo(
-  userId: string
-): Promise<Memo[]> {
-  return await prisma.memo.findMany({
-    where: {
-      createdById: userId,
-      groupId: null,
-      completed: false,
-    },
-  });
-}
-
-// グループのメモを全て取得する関数
-export async function getMemosByGroup(groupId: string): Promise<Memo[]> {
-  return await prisma.memo.findMany({
-    where: {
-      groupId: groupId,
-    },
-  });
-}
-
-// グループの完了していないメモを全て取得する関数
-export async function getNotCompletedMemosByGroup(
-  groupId: string
-): Promise<Memo[]> {
-  return await prisma.memo.findMany({
-    where: {
-      groupId: groupId,
-      completed: false,
-    },
-  });
-}
-
-// 特定のメモを取得する関数
-export async function getMemoById(memoId: string): Promise<Memo | null> {
-  return await prisma.memo.findUnique({
-    where: {
-      id: memoId,
-    },
-  });
-}
-
-// メモを作成する関数
 export async function createMemo(data: {
-  title: string;
-  content: string;
-  place: string;
-  createdById: string;
-  groupId?: string;
-  latitude?: number;
-  longitude?: number;
-  color: string;
+  title: string; content: string; place: string; createdById: string; groupId?: string;
+  latitude?: number; longitude?: number; color: string;
 }): Promise<Memo> {
-  let groupConnect;
-  if (data.groupId) {
-    const groupExists = await prisma.group.findUnique({
-      where: { id: data.groupId },
-    });
-    if (groupExists) {
-      groupConnect = { connect: { id: data.groupId } };
-    }
-  }
-
-  return await prisma.memo.create({
-    data: {
-      title: data.title,
-      content: data.content,
-      place: data.place,
-      createdBy: { connect: { id: data.createdById } },
-      group: groupConnect,
-      latitude: data.latitude,
-      longitude: data.longitude,
-      color: data.color,
-    },
-  });
+  const now = new Date().toISOString();
+  return required<Memo>(`INSERT INTO "Memo" (id, title, content, place, createdById, groupId, latitude, longitude, color, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, (SELECT id FROM "Group" WHERE id = ?), ?, ?, ?, ?, ?) RETURNING *`,
+    crypto.randomUUID(), data.title, data.content, data.place, data.createdById, data.groupId ?? null,
+    data.latitude ?? null, data.longitude ?? null, data.color, now, now);
 }
 
-// メモを削除する関数
-export async function deleteMemo(memoId: string): Promise<Memo> {
-  return await prisma.memo.delete({
-    where: { id: memoId },
-  });
+export const deleteMemo = (id: string) => required<Memo>('DELETE FROM "Memo" WHERE id = ? RETURNING *', id);
+
+export function updateMemo(id: string, data: { content?: string; completed?: boolean; latitude?: number; longitude?: number }) {
+  const fields = Object.entries(data).filter(([, value]) => value !== undefined);
+  return required<Memo>(`UPDATE "Memo" SET ${fields.map(([name]) => `"${name}" = ?, `).join("")}updatedAt = ? WHERE id = ? RETURNING *`,
+    ...fields.map(([, value]) => value as string | number | boolean), new Date().toISOString(), id);
 }
 
-// メモを更新する関数
-export async function updateMemo(
-  memoId: string,
-  data: {
-    content?: string;
-    completed?: boolean;
-    latitude?: number;
-    longitude?: number;
-  }
-): Promise<Memo> {
-  return await prisma.memo.update({
-    where: { id: memoId },
-    data,
-  });
-}
-
-// ユーザーの完了したメモ一覧を取得する関数
-export async function getCompletedMemosByUser(userId: string): Promise<Memo[]> {
-  return await prisma.memo.findMany({
-    where: {
-      createdById: userId,
-      completed: true,
-    },
-  });
-}
-
-// メモを完了にする関数
-export async function completeMemo(memoId: string): Promise<Memo> {
-  return await prisma.memo.update({
-    where: { id: memoId },
-    data: { completed: true },
-  });
-}
-
-// メモの完了を取り消す関数
-export async function uncompleteMemo(memoId: string): Promise<Memo> {
-  return await prisma.memo.update({
-    where: { id: memoId },
-    data: { completed: false },
-  });
-}
+export const getCompletedMemosByUser = (id: string) => many<Memo>('SELECT * FROM "Memo" WHERE createdById = ? AND completed = 1', id);
+export const completeMemo = (id: string) => updateMemo(id, { completed: true });
+export const uncompleteMemo = (id: string) => updateMemo(id, { completed: false });

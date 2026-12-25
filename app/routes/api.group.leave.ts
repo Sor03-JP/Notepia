@@ -1,4 +1,4 @@
-import { ActionFunction, json } from "@remix-run/node";
+import { ActionFunction, json } from "@remix-run/cloudflare";
 import { removeUserFromGroup } from "~/models/group.server";
 import { getUserId } from "~/session.server";
 

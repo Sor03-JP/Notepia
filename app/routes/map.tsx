@@ -1,5 +1,5 @@
-import type { LoaderFunction, ActionFunction } from "@remix-run/node";
-import { json, redirect } from "@remix-run/node";
+import type { LoaderFunction, ActionFunction } from "@remix-run/cloudflare";
+import { json, redirect } from "@remix-run/cloudflare";
 import { useLoaderData, useFetcher } from "@remix-run/react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -10,7 +10,6 @@ import {
   getGroupsAndMemberShips,
   GroupWithMembershipsAndUsers,
 } from "~/models/group.server";
-import { getUserTutorial, getUserMap } from "~/models/user.server";
 import { useRevalidator } from "@remix-run/react";
 import mapboxgl, { Marker } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -22,7 +21,7 @@ import { getUserId } from "~/session.server";
 import Bar from "~/components/memo/bar";
 import Compass from "~/components/compass";
 import { Button } from "~/components/ui/button";
-import { Memo } from "@prisma/client";
+import type { Memo } from "@prisma/client";
 
 type Role = "OWNER" | "ADMIN" | "EDITOR" | "VIEWER";
 import type { User } from "@prisma/client";
@@ -107,8 +106,8 @@ export const loader: LoaderFunction = async ({ request }) => {
   }
 
   const groups = await getGroupsAndMemberShips(userId);
-  const tutorialFlag = await getUserTutorial(userId);
-  const mapQuality = await getUserMap(userId);
+  const tutorialFlag = user.tutorial;
+  const mapQuality = user.map;
 
   const mapboxToken = process.env.MAPBOX_TOKEN;
   if (!mapboxToken) throw new Response("サーバー設定エラー", { status: 500 });
@@ -140,13 +139,15 @@ export const action: ActionFunction = async ({ request }) => {
   const place = formData.get("place") as string;
   const lat = parseFloat(formData.get("lat") as string);
   const lng = parseFloat(formData.get("lng") as string);
-  const createdById = formData.get("createdById") as string;
+  const createdById = userId;
   const color = formData.get("color") as string;
   const url = new URL(request.url);
   let groupId: string | undefined = url.searchParams.get("group") ?? undefined;
   if (groupId) {
     const isInGroup = await checkIsInGroup(userId, groupId);
-    if (!isInGroup) groupId = undefined;
+    if (!isInGroup || await getUserRole(groupId, userId) === "VIEWER") {
+      throw new Response("Forbidden", { status: 403 });
+    }
   }
 
   const memo = await createMemo({
