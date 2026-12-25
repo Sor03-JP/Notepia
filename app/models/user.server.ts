@@ -1,4 +1,5 @@
 import type { Password, User } from "@prisma/client";
+import { env } from "cloudflare:workers";
 import bcrypt from "bcryptjs";
 import { batch, many, one, required, statement } from "~/db.server";
 import { hashPassword, verifyPassword } from "~/utils/password.server";
@@ -19,10 +20,23 @@ export async function createUser(email: string, password: string, uuid: string) 
   return required<User>('SELECT * FROM "User" WHERE id = ?', id);
 }
 
-function updateUser(id: string, field: "avatar" | "name" | "theme" | "bar" | "tutorial" | "map", value: string) {
+function updateUser(id: string, field: "name" | "theme" | "bar" | "tutorial" | "map", value: string) {
   return required<User>(`UPDATE "User" SET "${field}" = ?, updatedAt = ? WHERE id = ? RETURNING *`, value, new Date().toISOString(), id);
 }
-export const updateUserAvatar = (id: string, avatar: string) => updateUser(id, "avatar", avatar);
+export async function saveProfileImage(user: User, data: ArrayBuffer, name: string | null) {
+  await batch([
+    env.DB.prepare(`INSERT INTO ProfileImage (userId, data) VALUES (?, ?)
+      ON CONFLICT(userId) DO UPDATE SET data = excluded.data`).bind(user.id, data),
+    statement('UPDATE "User" SET avatar = ?, name = COALESCE(?, name), updatedAt = ? WHERE id = ?',
+      `/user/${user.uuid}/avatar`, name, new Date().toISOString(), user.id),
+  ]);
+}
+
+export function getProfileImage(uuid: string) {
+  return statement('SELECT data FROM ProfileImage WHERE userId = (SELECT id FROM "User" WHERE uuid = ?)', uuid)
+    .first<number[]>("data");
+}
+
 export const updateUserName = (id: string, username: string) => updateUser(id, "name", username);
 export const updateUserTheme = (id: string, theme: string) => updateUser(id, "theme", theme);
 export const updateUserBar = (id: string, bar: string) => updateUser(id, "bar", bar);

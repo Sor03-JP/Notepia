@@ -65,7 +65,7 @@ MyMapの名はあなた自身に引き継がれ、ログイン後は即、あな
 — Notepia 開発チーム Haru
 ## Cloudflare セルフホスト
 
-本構成は Workers、D1、R2 の無料枠を対象としています。Mapbox と Turnstile を利用します。
+本構成は Workers、D1 の無料枠を対象としています。Mapbox と Turnstile を利用します。
 
 ### ローカル開発
 
@@ -76,14 +76,14 @@ npm run setup
 npm run dev
 ```
 
-`.dev.vars` に Mapbox の公開トークンを設定してから、http://localhost:8787 を開きます。ローカルでは Turnstile のテストキーを利用できます。画像は R2 のローカルエミュレーターに保存されます。
+`.dev.vars` に Mapbox の公開トークンを設定してから、http://localhost:8787 を開きます。ローカルでは Turnstile のテストキーを利用できます。プロフィール画像はローカル D1 の ProfileImage テーブルに WebP 形式で保存されます。
 
 ### 本番の初期設定
 
-1. Cloudflare アカウントで D1 と R2 を使用できる状態にします。`wrangler.jsonc` の D1 データベース ID と R2 バケット名を自分のリソースに合わせます（新規バケットは `npx wrangler r2 bucket create notepia-avatars`）。
+1. Cloudflare アカウントで D1 を作成し、`wrangler.jsonc` のデータベース ID を設定します。
 2. 独自ドメインに対応する Turnstile ウィジェットを作成します。
 3. `.dev.vars.example` を参考に、本番用の秘密情報を JSON 形式で `.dev.vars.production` に用意します。`SESSION_SECRET` は `openssl rand -hex 32`、VAPID キーは `npx web-push generate-vapid-keys` で生成できます。
 4. `npm run build` と `npx wrangler d1 migrations apply notepia --remote` を実行し、`npx wrangler deploy --secrets-file .dev.vars.production` で初回公開します。公開ドメインは `wrangler.jsonc` で設定します。
-5. GitHub のリポジトリ設定（Settings → Secrets and variables → Actions）に `CLOUDFLARE_API_TOKEN` シークレットと `CLOUDFLARE_ACCOUNT_ID` 変数を設定します。API トークンには該当アカウントの Workers Scripts、D1、R2 と対象ゾーンの Workers Routes に必要な権限を付与します。
+5. GitHub のリポジトリ設定（Settings → Secrets and variables → Actions）に `CLOUDFLARE_API_TOKEN` シークレットと `CLOUDFLARE_ACCOUNT_ID` 変数を設定します。API トークンには該当アカウントの Workers Scripts、D1 と対象ゾーンの Workers Routes に必要な権限を付与します。
 
 以降、main への push でマイグレーション適用とデプロイを実行します。旧 PostgreSQL のマイグレーションは `prisma/migrations` にあり、D1 には `prisma/d1-migrations` を適用します。

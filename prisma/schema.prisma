@@ -20,6 +20,7 @@ model User {
   theme         String         @default("#4F46E5")
   bar           String         @default("bottom")
   files         File[]
+  profileImage  ProfileImage?
   memos         Memo[]
   comments      Comment[]
   GroupMember   GroupMember[]
@@ -30,6 +31,12 @@ model User {
   to            Friend[]       @relation("To")
   tutorial      String         @default("false")
   map           String         @default("high")
+}
+
+model ProfileImage {
+  userId String @id
+  data   Bytes
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Memo {

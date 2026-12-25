@@ -1,6 +1,5 @@
 import { ActionFunction, json } from "@remix-run/cloudflare";
-import { env } from "cloudflare:workers";
-import { getUserById, updateUserAvatar, updateUserName } from "~/models/user.server";
+import { getUserById, saveProfileImage, updateUserName } from "~/models/user.server";
 import { requireUserId } from "~/session.server";
 
 export const action: ActionFunction = async ({ request }) => {
@@ -12,7 +11,7 @@ export const action: ActionFunction = async ({ request }) => {
   const username = formData.get("username");
   try {
     if (file instanceof File && file.size) {
-      if (file.type !== "image/webp" || file.size > 2 * 1024 * 1024) {
+      if (file.type !== "image/webp" || file.size > 1_900_000) {
         return json({ error: "画像形式またはサイズが無効です。" }, { status: 400 });
       }
       const bytes = await file.arrayBuffer();
@@ -20,12 +19,10 @@ export const action: ActionFunction = async ({ request }) => {
       if (!header.startsWith("RIFF") || header.slice(8) !== "WEBP") {
         return json({ error: "画像形式が無効です。" }, { status: 400 });
       }
-      await env.AVATARS.put(`${user.uuid}.webp`, bytes, {
-        httpMetadata: { contentType: "image/webp" },
-      });
-      await updateUserAvatar(userId, `/user/${user.uuid}/avatar`);
+      await saveProfileImage(user, bytes, typeof username === "string" && username ? username : null);
+    } else if (typeof username === "string" && username) {
+      await updateUserName(userId, username);
     }
-    if (typeof username === "string" && username) await updateUserName(userId, username);
     return json({ message: "更新しました。", updatedAvatar: file instanceof File && file.size > 0 });
   } catch (error) {
     console.error(error);
