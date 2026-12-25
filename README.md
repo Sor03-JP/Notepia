@@ -82,7 +82,7 @@ npm run dev
 
 1. Cloudflare アカウントで D1 を作成し、`wrangler.jsonc` のデータベース ID を設定します。
 2. 独自ドメインに対応する Turnstile ウィジェットを作成します。
-3. `.dev.vars.example` を参考に、本番用の秘密情報を JSON 形式で `.dev.vars.production` に用意します。`SESSION_SECRET` は `openssl rand -hex 32`、VAPID キーは `npx web-push generate-vapid-keys` で生成できます。
+3. `.dev.vars.example` を参考に、本番用の秘密情報を JSON 形式で `.dev.vars.production` に用意します。`SESSION_SECRET` と `PASSWORD_PEPPER` はそれぞれ別の値を `openssl rand -hex 32`、VAPID キーは `npx web-push generate-vapid-keys` で生成できます。パスワード照合に使う `PASSWORD_PEPPER` は安全にバックアップし、再デプロイ時も同じ値を使います。
 4. `npm run build` と `npx wrangler d1 migrations apply notepia --remote` を実行し、`npx wrangler deploy --secrets-file .dev.vars.production` で初回公開します。公開ドメインは `wrangler.jsonc` で設定します。
 5. GitHub のリポジトリ設定（Settings → Secrets and variables → Actions）に `CLOUDFLARE_API_TOKEN` シークレットと `CLOUDFLARE_ACCOUNT_ID` 変数を設定します。API トークンには該当アカウントの Workers Scripts、D1 と対象ゾーンの Workers Routes に必要な権限を付与します。
 
