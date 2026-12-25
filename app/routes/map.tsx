@@ -166,6 +166,22 @@ export const action: ActionFunction = async ({ request }) => {
   return json({ memo });
 };
 
+function getMapAppearance(quality: string | null, hour: number) {
+  if (quality === "low") {
+    return { style: "mapbox://styles/so03jp/cmagwu5xn00v601si6v9r68p9", color: "text-black" };
+  }
+  if (hour < 4 || hour >= 20) {
+    return { style: "mapbox://styles/so03jp/cmacqbau900le01sn1i4t3fze", color: "text-white" };
+  }
+  if (hour < 8) {
+    return { style: "mapbox://styles/so03jp/cmacq38zn00j701rf2uzp8yqa", color: "text-black" };
+  }
+  if (hour < 16) {
+    return { style: "mapbox://styles/so03jp/cmacq6ily00l501rf5j67an3w", color: "text-black" };
+  }
+  return { style: "mapbox://styles/so03jp/cmacpyy7d00j501rf8zq45x3w", color: "text-white" };
+}
+
 export default function MapPage() {
   const {
     mapboxToken,
@@ -246,9 +262,9 @@ export default function MapPage() {
     setLocation([center.lng, center.lat]);
     setBearing(bearing);
   };
-  const now = new Date();
-  const hour = now.getHours();
-  const isNight = hour >= 16 || hour < 4;
+
+  // Wait for the browser's local time before showing the name.
+  const [nameColor, setNameColor] = useState("invisible");
 
   // Click outside to close profile modal
   useEffect(() => {
@@ -300,29 +316,14 @@ export default function MapPage() {
 
     mapboxgl.accessToken = mapboxToken;
 
-    //Design マップのスタイル
-    const getMapStyle = () => {
-      // Low-quality map uses default streets style
-      if (mapQuality === "low") {
-        return "mapbox://styles/so03jp/cmagwu5xn00v601si6v9r68p9";
-      }
-      // High-quality map: use time-based styles
-      const hours = new Date().getHours();
-      if (hours >= 20 || hours < 4) {
-        return "mapbox://styles/so03jp/cmacqbau900le01sn1i4t3fze"; // Night
-      } else if (hours >= 4 && hours < 8) {
-        return "mapbox://styles/so03jp/cmacq38zn00j701rf2uzp8yqa"; // Dawn
-      } else if (hours >= 8 && hours < 16) {
-        return "mapbox://styles/so03jp/cmacq6ily00l501rf5j67an3w"; // Day
-      } else {
-        return "mapbox://styles/so03jp/cmacpyy7d00j501rf8zq45x3w"; // Dusk
-      }
-    };
+    let quality = mapQuality;
+    let appearance = getMapAppearance(quality, new Date().getHours());
+    setNameColor(appearance.color);
 
     //Design マップの設定
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
-      style: getMapStyle(),
+      style: appearance.style,
       center: location,
       bearing: bearing,
       zoom: zoom,
@@ -357,36 +358,31 @@ export default function MapPage() {
     }
 
     mapRef.current = map;
-    return () => map.remove();
-  }, [mapboxToken, mapQuality]);
 
-  useEffect(() => {
-    const onSettingsUpdated = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (!detail.map || !mapRef.current) return;
-      const newQuality: string = detail.map;
-      let newStyle: string;
-      if (newQuality === "low") {
-        newStyle = "mapbox://styles/so03jp/cmagwu5xn00v601si6v9r68p9";
-      } else {
-        const hours = new Date().getHours();
-        if (hours >= 20 || hours < 4) {
-          newStyle = "mapbox://styles/so03jp/cmacqbau900le01sn1i4t3fze";
-        } else if (hours >= 4 && hours < 8) {
-          newStyle = "mapbox://styles/so03jp/cmacq38zn00j701rf2uzp8yqa";
-        } else if (hours >= 8 && hours < 16) {
-          newStyle = "mapbox://styles/so03jp/cmacq6ily00l501rf5j67an3w";
-        } else {
-          newStyle = "mapbox://styles/so03jp/cmacpyy7d00j501rf8zq45x3w";
-        }
-      }
-      mapRef.current.setStyle(newStyle);
+    const refreshAppearance = () => {
+      const next = getMapAppearance(quality, new Date().getHours());
+      if (next.style === appearance.style) return;
+      map.setStyle(next.style);
+      setNameColor(next.color);
+      appearance = next;
     };
+    const onSettingsUpdated = (event: Event) => {
+      const nextQuality = (event as CustomEvent).detail?.map;
+      if (nextQuality !== "low" && nextQuality !== "high") return;
+      quality = nextQuality;
+      refreshAppearance();
+    };
+
+    const timer = window.setInterval(refreshAppearance, 60_000);
+    document.addEventListener("visibilitychange", refreshAppearance);
     window.addEventListener("user-settings-updated", onSettingsUpdated);
     return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshAppearance);
       window.removeEventListener("user-settings-updated", onSettingsUpdated);
+      map.remove();
     };
-  }, []);
+  }, [mapboxToken, mapQuality]);
 
   useEffect(() => {
     if (!mapRef.current) return;
@@ -674,9 +670,7 @@ export default function MapPage() {
               }}
             />
             <h2
-              className={`hidden md:flex ml-[76px] md:ml-[0px] mt-[16px] text-4xl h-[48px] items-center font-bold truncate max-w-[60vw] md:max-w-[50vw] ${
-                mapQuality === "low" ? "text-black" : isNight ? "text-white" : "text-black"
-              }`}
+              className={`hidden md:flex ml-[76px] md:ml-[0px] mt-[16px] text-4xl h-[48px] items-center font-bold truncate max-w-[60vw] md:max-w-[50vw] ${nameColor}`}
             >
             {groupName ? groupName : username}
             </h2>
@@ -685,9 +679,7 @@ export default function MapPage() {
           {/* mapName */}
           <div className="fixed flex-nowrap flex items-center z-[5]">
             <h2
-              className={`md:hidden ml-[76px] mt-[18px] text-4xl h-[48px] font-bold truncate max-w-[60vw] ${
-                mapQuality === "low" ? "text-black" : isNight ? "text-white" : "text-black"
-              }`}
+              className={`md:hidden ml-[76px] mt-[18px] text-4xl h-[48px] font-bold truncate max-w-[60vw] ${nameColor}`}
             >
             {groupName ? groupName : username}
             </h2>
